@@ -31,8 +31,6 @@ project targets `net10.0` and `net11.0`, so running it needs the .NET 10 and .NE
 CI job `build` (`.github/workflows/ci.yml`):
 
 ```bash
-dotnet tool restore
-VERSION=$(dotnet dotnet-gitversion /output json /showvariable SemVer)
 dotnet restore
 dotnet build --configuration Release --no-restore
 dotnet test --configuration Release --no-build --verbosity normal --logger "trx;LogFilePrefix=test-results" --collect "XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults
