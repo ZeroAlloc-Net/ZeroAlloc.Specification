@@ -5,67 +5,77 @@ using ZeroAlloc.TestHelpers;
 
 namespace ZeroAlloc.Specification.AotSmoke;
 
-[Specification]
-public readonly partial struct IsPositiveSpec : ISpecification<int>
-{
-    public bool IsSatisfiedBy(int x) => x > 0;
-    public Expression<Func<int, bool>> ToExpression() => x => x > 0;
-}
-
-[Specification]
-public readonly partial struct IsEvenSpec : ISpecification<int>
-{
-    public bool IsSatisfiedBy(int x) => x % 2 == 0;
-    public Expression<Func<int, bool>> ToExpression() => x => x % 2 == 0;
-}
-
 public static class Program
 {
     public static int Main()
     {
+        var failure = CheckCombinators() ?? CheckExpressionComposition();
+        if (failure is not null) return Fail(failure);
+        Console.WriteLine("AOT expression composition: PASS");
+
+        CheckAllocationGate();
+        Console.WriteLine("AOT allocation gate: PASS");
+        Console.WriteLine("AOT smoke: PASS");
+        return 0;
+    }
+
+    // The core predicate and the generator-emitted And / Or / Not combinators.
+    private static string? CheckCombinators()
+    {
         var positive = default(IsPositiveSpec);
         var even = default(IsEvenSpec);
 
-        // Core predicate
-        if (!positive.IsSatisfiedBy(3)) return Fail("IsPositive(3) should be true");
-        if (positive.IsSatisfiedBy(-1)) return Fail("IsPositive(-1) should be false");
+        if (!positive.IsSatisfiedBy(3)) return "IsPositive(3) should be true";
+        if (positive.IsSatisfiedBy(-1)) return "IsPositive(-1) should be false";
 
-        // Generator-emitted And / Or / Not combinators
         var posAndEven = positive.And(even);
-        if (!posAndEven.IsSatisfiedBy(4)) return Fail("Positive AND Even should accept 4");
-        if (posAndEven.IsSatisfiedBy(3)) return Fail("Positive AND Even should reject 3 (odd)");
-        if (posAndEven.IsSatisfiedBy(-2)) return Fail("Positive AND Even should reject -2 (not positive)");
+        if (!posAndEven.IsSatisfiedBy(4)) return "Positive AND Even should accept 4";
+        if (posAndEven.IsSatisfiedBy(3)) return "Positive AND Even should reject 3 (odd)";
+        if (posAndEven.IsSatisfiedBy(-2)) return "Positive AND Even should reject -2 (not positive)";
 
         var posOrEven = positive.Or(even);
-        if (!posOrEven.IsSatisfiedBy(-2)) return Fail("Positive OR Even should accept -2 (even)");
-        if (!posOrEven.IsSatisfiedBy(3)) return Fail("Positive OR Even should accept 3 (positive)");
-        if (posOrEven.IsSatisfiedBy(-1)) return Fail("Positive OR Even should reject -1 (neither)");
+        if (!posOrEven.IsSatisfiedBy(-2)) return "Positive OR Even should accept -2 (even)";
+        if (!posOrEven.IsSatisfiedBy(3)) return "Positive OR Even should accept 3 (positive)";
+        if (posOrEven.IsSatisfiedBy(-1)) return "Positive OR Even should reject -1 (neither)";
 
         var notPositive = positive.Not();
-        if (notPositive.IsSatisfiedBy(5)) return Fail("NOT Positive should reject 5");
-        if (!notPositive.IsSatisfiedBy(-5)) return Fail("NOT Positive should accept -5");
+        if (notPositive.IsSatisfiedBy(5)) return "NOT Positive should reject 5";
+        if (!notPositive.IsSatisfiedBy(-5)) return "NOT Positive should accept -5";
 
-        // Expression composition under NativeAOT: ToExpression on composed specs runs
-        // ParameterRebinder and AndAlso / OrElse / Not, and Compile falls back to the
-        // expression interpreter because there is no dynamic code. Each compiled delegate
-        // must agree with IsSatisfiedBy.
+        return null;
+    }
+
+    // Expression composition under NativeAOT: ToExpression on composed specs runs
+    // ParameterRebinder and AndAlso / OrElse / Not, and Compile falls back to the
+    // expression interpreter because there is no dynamic code. Each compiled delegate
+    // must agree with IsSatisfiedBy.
+    private static string? CheckExpressionComposition()
+    {
+        var positive = default(IsPositiveSpec);
+        var even = default(IsEvenSpec);
+        var posAndEven = positive.And(even);
+        var posOrEven = positive.Or(even);
+        var notPositive = positive.Not();
         var nested = Spec.Or<AndSpecification<IsPositiveSpec, IsEvenSpec, int>, NotSpecification<IsEvenSpec, int>, int>(
             posAndEven, even.Not());
         int[] candidates = [-3, -2, -1, 0, 1, 2, 3, 4];
-        if (!AgreesWithExpression(posAndEven, posAndEven.ToExpression(), candidates, out var failure)) return Fail("AND " + failure);
-        if (!AgreesWithExpression(posOrEven, posOrEven.ToExpression(), candidates, out failure)) return Fail("OR " + failure);
-        if (!AgreesWithExpression(notPositive, notPositive.ToExpression(), candidates, out failure)) return Fail("NOT " + failure);
-        if (!AgreesWithExpression(nested, nested.ToExpression(), candidates, out failure)) return Fail("(AND) OR (NOT) " + failure);
+        if (!AgreesWithExpression(posAndEven, posAndEven.ToExpression(), candidates, out var failure)) return "AND " + failure;
+        if (!AgreesWithExpression(posOrEven, posOrEven.ToExpression(), candidates, out failure)) return "OR " + failure;
+        if (!AgreesWithExpression(notPositive, notPositive.ToExpression(), candidates, out failure)) return "NOT " + failure;
+        if (!AgreesWithExpression(nested, nested.ToExpression(), candidates, out failure)) return "(AND) OR (NOT) " + failure;
 
         // The composed expression must be one lambda over one parameter: the rebinder replaced
         // the right-hand parameter instead of leaving a dangling one.
         var nestedExpr = nested.ToExpression();
-        if (nestedExpr.Parameters.Count != 1) return Fail("composed expression should have one parameter");
-        if (nestedExpr.Body.NodeType != ExpressionType.OrElse) return Fail("(AND) OR (NOT) body should be OrElse");
+        if (nestedExpr.Parameters.Count != 1) return "composed expression should have one parameter";
+        if (nestedExpr.Body.NodeType != ExpressionType.OrElse) return "(AND) OR (NOT) body should be OrElse";
 
-        Console.WriteLine("AOT expression composition: PASS");
+        return null;
+    }
 
-        // Allocation gate: composing and evaluating structs over structs is 0 B under AOT too.
+    // Allocation gate: composing and evaluating structs over structs is 0 B under AOT too.
+    private static void CheckAllocationGate()
+    {
         var sink = false;
         AllocationGate.AssertBudget(0, 1000, () =>
         {
@@ -74,10 +84,6 @@ public static class Program
             sink ^= spec.IsSatisfiedBy(4) ^ spec.IsSatisfiedBy(3);
         }, "(And) Or (Not).IsSatisfiedBy");
         GC.KeepAlive(sink);
-
-        Console.WriteLine("AOT allocation gate: PASS");
-        Console.WriteLine("AOT smoke: PASS");
-        return 0;
     }
 
     private static bool AgreesWithExpression<TSpec>(
