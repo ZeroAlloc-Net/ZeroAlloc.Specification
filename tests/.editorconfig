@@ -1,0 +1,4 @@
+[*.cs]
+# MA0048 wants one type per file, named after it. Test files keep the small spec and
+# entity fixtures they exercise next to the tests, as the other ZeroAlloc test suites do.
+dotnet_diagnostic.MA0048.severity = none
