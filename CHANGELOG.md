@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/ZeroAlloc-Net/ZeroAlloc.Specification/compare/ZeroAlloc.Specification-v2.0.1...ZeroAlloc.Specification-v2.0.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* build with the strict analyzer set of the other libraries ([e89c3e6](https://github.com/ZeroAlloc-Net/ZeroAlloc.Specification/commit/e89c3e6dfd7e7bfb187234319ff37f263d8f4db1))
+
 ## [2.0.1](https://github.com/ZeroAlloc-Net/ZeroAlloc.Specification/compare/ZeroAlloc.Specification-v2.0.0...ZeroAlloc.Specification-v2.0.1) (2026-11-22)
 
 
