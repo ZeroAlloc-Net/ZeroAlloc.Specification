@@ -1,3 +1,4 @@
+using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -70,9 +71,9 @@ public sealed class SpecificationGenerator : IIncrementalGenerator
 
         var specInterface = structSymbol.AllInterfaces
             .FirstOrDefault(i =>
-                i.Name == "ISpecification" &&
+                string.Equals(i.Name, "ISpecification", StringComparison.Ordinal) &&
                 i.TypeArguments.Length == 1 &&
-                i.ContainingNamespace.ToDisplayString() == "ZeroAlloc.Specification");
+                string.Equals(i.ContainingNamespace.ToDisplayString(), "ZeroAlloc.Specification", StringComparison.Ordinal));
 
         var hasInterface = specInterface is not null;
         var candidateType = hasInterface
@@ -121,22 +122,20 @@ public sealed class SpecificationGenerator : IIncrementalGenerator
         sb.Append("#nullable enable\n");
         sb.Append('\n');
 
-        var indent = "";
-        var closers = 0;
+        // Nesting depth: one level for the namespace and one per containing type, four spaces each.
+        var depth = 0;
         if (info.Namespace is not null)
         {
             sb.Append("namespace ").Append(info.Namespace).Append('\n');
             sb.Append("{\n");
-            indent = "    ";
-            closers++;
+            depth++;
         }
 
         foreach (var header in info.ContainingTypeHeaders)
         {
-            sb.Append(indent).Append(header).Append('\n');
-            sb.Append(indent).Append("{\n");
-            indent += "    ";
-            closers++;
+            sb.Append(' ', depth * 4).Append(header).Append('\n');
+            sb.Append(' ', depth * 4).Append("{\n");
+            depth++;
         }
 
         var body = $$"""
@@ -156,117 +155,18 @@ public sealed class SpecificationGenerator : IIncrementalGenerator
             """;
         foreach (var line in body.Replace("\r\n", "\n").Split('\n'))
         {
-            if (line.Length > 0) sb.Append(indent).Append(line);
+            if (line.Length > 0) sb.Append(' ', depth * 4).Append(line);
             sb.Append('\n');
         }
 
-        for (var i = closers; i > 0; i--)
+        while (depth > 0)
         {
-            indent = indent.Substring(0, indent.Length - 4);
-            sb.Append(indent).Append("}\n");
+            depth--;
+            sb.Append(' ', depth * 4).Append("}\n");
         }
 
         // The file has always ended at the last brace, without a newline.
         sb.Length--;
         return sb.ToString();
-    }
-}
-
-internal static class SymbolExtensions
-{
-    public static bool IsPartialDefinition(this INamedTypeSymbol symbol) =>
-        symbol.DeclaringSyntaxReferences
-            .Select(r => r.GetSyntax())
-            .OfType<StructDeclarationSyntax>()
-            .Any(s => s.Modifiers.Any(m => m.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword)));
-}
-
-internal sealed class SpecificationInfo
-{
-    public string TypeName { get; }
-    // The generated file's name, unique within the compilation; see HintNames.ForSpecification.
-    public string HintName { get; }
-    public string? Namespace { get; }
-    public string CandidateType { get; }
-    public bool IsReadOnly { get; }
-    public bool IsPartial { get; }
-    public bool HasInterface { get; }
-    public Location Location { get; }
-    public string Accessibility { get; }
-    // The struct's display name, for diagnostics.
-    public string FullName { get; }
-    // How the struct is written in generated code: its escaped name and type parameters.
-    public string TypeReference { get; }
-    // Partial declarations of the containing types, outermost first; empty at namespace level.
-    public EquatableArray<string> ContainingTypeHeaders { get; }
-    // The outermost containing type that is not partial, or null when there is none (ZA005).
-    public string? NonPartialContainingType { get; }
-
-    public SpecificationInfo(
-        string typeName,
-        string hintName,
-        string? @namespace,
-        string candidateType,
-        bool isReadOnly,
-        bool isPartial,
-        bool hasInterface,
-        Location location,
-        string accessibility,
-        string fullName,
-        string typeReference,
-        EquatableArray<string> containingTypeHeaders,
-        string? nonPartialContainingType)
-    {
-        TypeName = typeName;
-        HintName = hintName;
-        Namespace = @namespace;
-        CandidateType = candidateType;
-        IsReadOnly = isReadOnly;
-        IsPartial = isPartial;
-        HasInterface = hasInterface;
-        Location = location;
-        Accessibility = accessibility;
-        FullName = fullName;
-        TypeReference = typeReference;
-        ContainingTypeHeaders = containingTypeHeaders;
-        NonPartialContainingType = nonPartialContainingType;
-    }
-
-    // NOTE: Location is intentionally excluded from equality — it does not implement value equality
-    // and including it would break incremental generator caching (causing re-runs on every keystroke).
-    // Location is available on the instance for diagnostic reporting only.
-    public override bool Equals(object? obj) =>
-        obj is SpecificationInfo other &&
-        TypeName == other.TypeName &&
-        HintName == other.HintName &&
-        Namespace == other.Namespace &&
-        CandidateType == other.CandidateType &&
-        IsReadOnly == other.IsReadOnly &&
-        IsPartial == other.IsPartial &&
-        HasInterface == other.HasInterface &&
-        Accessibility == other.Accessibility &&
-        FullName == other.FullName &&
-        TypeReference == other.TypeReference &&
-        ContainingTypeHeaders.Equals(other.ContainingTypeHeaders) &&
-        NonPartialContainingType == other.NonPartialContainingType;
-
-    public override int GetHashCode()
-    {
-        unchecked
-        {
-            var hash = TypeName?.GetHashCode() ?? 0;
-            hash = (hash * 397) ^ (HintName?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ (Namespace?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ (CandidateType?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ IsReadOnly.GetHashCode();
-            hash = (hash * 397) ^ IsPartial.GetHashCode();
-            hash = (hash * 397) ^ HasInterface.GetHashCode();
-            hash = (hash * 397) ^ (Accessibility?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ (FullName?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ (TypeReference?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ ContainingTypeHeaders.GetHashCode();
-            hash = (hash * 397) ^ (NonPartialContainingType?.GetHashCode() ?? 0);
-            return hash;
-        }
     }
 }

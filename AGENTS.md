@@ -101,6 +101,8 @@ solution and fails when a packed DLL references Roslyn above 5.0.0.
   as errors. A new or changed public API member in `src/ZeroAlloc.Specification` needs a line in
   `PublicAPI.Unshipped.txt`, or the build fails. Do not edit `PublicAPI.Shipped.txt` by hand: the
   release workflow moves entries.
+- Every project builds with Meziantou.Analyzer, Roslynator.Analyzers and ZeroAlloc.Analyzers from
+  `Directory.Build.props`. Fix what they report; only `MA0048` is off, and only under `tests/`.
 - A new generator diagnostic needs an entry in `AnalyzerReleases.Unshipped.md` and a documented ID in
   `docs/diagnostics.md`.
 - C# 12 means no C# 13 features such as `ref struct` locals in `async` methods. The generator targets
